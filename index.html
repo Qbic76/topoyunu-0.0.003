@@ -1,0 +1,886 @@
+<!doctype html>
+<html lang="tr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Top Cark Demo</title>
+    <style>
+      :root {
+        --bg1: #111827;
+        --bg2: #0f172a;
+        --panel: #0b1221cc;
+        --text: #e5e7eb;
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        min-height: 100vh;
+        display: grid;
+        place-items: center;
+        font-family: "Trebuchet MS", "Segoe UI", sans-serif;
+        color: var(--text);
+        background:
+          radial-gradient(circle at 14% 8%, #334155 0%, #0f172a 33%, transparent 58%),
+          radial-gradient(circle at 85% 80%, #1d4ed8 0%, transparent 26%),
+          radial-gradient(circle at 25% 90%, #0f766e 0%, transparent 24%),
+          linear-gradient(180deg, #0b1220 0%, #030712 100%);
+      }
+
+      .wrap {
+        width: min(980px, 96vw);
+      }
+
+      .hud {
+        display: flex;
+        justify-content: space-between;
+        gap: 12px;
+        align-items: center;
+        margin-bottom: 10px;
+        padding: 10px 14px;
+        border: 1px solid #475569;
+        border-radius: 12px;
+        background: linear-gradient(145deg, #0b1221db, #111a2dd6);
+        backdrop-filter: blur(6px);
+        box-shadow: inset 0 1px 0 #94a3b833, 0 12px 30px #02061799;
+      }
+
+      .controls {
+        opacity: 0.9;
+        font-size: 14px;
+      }
+
+      canvas {
+        width: 100%;
+        border-radius: 14px;
+        border: 1px solid #334155;
+        background: linear-gradient(180deg, #0f172a, #0b1023 55%, #090f1c);
+        display: block;
+      }
+
+      .game-area {
+        position: relative;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+      }
+
+      .touch-controls {
+        position: absolute;
+        right: 14px;
+        bottom: 14px;
+        display: grid;
+        grid-template-columns: repeat(3, 52px);
+        gap: 8px;
+        z-index: 3;
+        touch-action: none;
+      }
+
+      .touch-btn {
+        width: 52px;
+        height: 52px;
+        border: 1px solid #64748b;
+        border-radius: 12px;
+        background: linear-gradient(180deg, #18243bde, #0b1221e8);
+        color: #e2e8f0;
+        font-size: 24px;
+        font-weight: 700;
+        cursor: pointer;
+        touch-action: manipulation;
+        -webkit-touch-callout: none;
+        -webkit-user-select: none;
+        user-select: none;
+        box-shadow: inset 0 1px 0 #cbd5e144, 0 8px 18px #02061799;
+      }
+
+      .touch-btn:active {
+        transform: scale(0.96);
+        background: #1e293b;
+      }
+
+      @media (min-width: 980px) {
+        .touch-controls {
+          opacity: 0.82;
+        }
+      }
+
+      @media (max-width: 900px), (pointer: coarse) {
+        .touch-controls {
+          position: static;
+          right: auto;
+          bottom: auto;
+          margin-top: 14px;
+          grid-template-columns: repeat(3, 74px);
+          gap: 12px;
+          justify-content: center;
+          opacity: 1;
+        }
+
+        .touch-btn {
+          width: 74px;
+          height: 74px;
+          font-size: 32px;
+          border-radius: 16px;
+        }
+      }
+
+      .result {
+        min-height: 72px;
+        margin-top: 10px;
+        font-weight: 700;
+        color: #bae6fd;
+        line-height: 1.45;
+        text-shadow: 0 2px 8px #020617;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+      <div class="hud">
+        <div id="score">Skor: 0</div>
+        <div id="level">Kalan Top: 36 | Sure: 0.0 sn</div>
+        <div class="controls">Kontrol: Sol/Sag ile tupleri kaydir, Asagi ok ile topu dusur</div>
+      </div>
+      <div class="game-area">
+        <canvas id="game" width="960" height="600"></canvas>
+        <div class="touch-controls">
+          <button class="touch-btn" id="btn-left" type="button" aria-label="Sola kaydir">◀</button>
+          <button class="touch-btn" id="btn-down" type="button" aria-label="Topu dusur">▼</button>
+          <button class="touch-btn" id="btn-right" type="button" aria-label="Saga kaydir">▶</button>
+        </div>
+      </div>
+      <div class="result" id="result"></div>
+    </div>
+
+    <script>
+      const canvas = document.getElementById("game");
+      const ctx = canvas.getContext("2d");
+      const scoreEl = document.getElementById("score");
+      const levelEl = document.getElementById("level");
+      const resultEl = document.getElementById("result");
+      const btnLeft = document.getElementById("btn-left");
+      const btnRight = document.getElementById("btn-right");
+      const btnDown = document.getElementById("btn-down");
+
+      const W = canvas.width;
+      const H = canvas.height;
+      const holeX = W * 0.5;
+      const beltCenterY = 165;
+      const ballR = 16;
+      const baseBeltSpeed = 30;
+      const maxBeltSpeed = 120;
+      const slotSpacing = 72;
+      const levelBallCount = 36;
+      const perColorCount = 6;
+      const loopLength = slotSpacing * levelBallCount;
+      const beltRx = 350;
+      const beltRy = 96;
+      const holeY = beltCenterY + beltRy - 48;
+      const pickupY = beltCenterY + beltRy - 8;
+      const tubeTop = H - 255;
+      const tubeBottom = H - 72;
+      const tubeBallRadius = ballR;
+      const tubeStackStep = 32;
+      const laneXs = [holeX - 150, holeX, holeX + 150];
+      const matchPoints = 40;
+      const extraBallPenalty = 30;
+      const timeBonusMax = 1800;
+      const timeBonusRate = 12;
+      const minTimeBonus = 100;
+      const colors = ["#ef4444", "#3b82f6", "#22c55e", "#f59e0b", "#a855f7", "#14b8a6"];
+      const holePickupRadius = 10;
+      const dropBufferDuration = 0.45;
+
+      let beltPhase = 0;
+      const fallings = [];
+      let elapsed = 0;
+      let levelEnded = false;
+      let pendingLevelEnd = false;
+      let blastScore = 0;
+      let penaltyScore = 0;
+      let timeScore = 0;
+      let dropBuffer = 0;
+      const particles = [];
+      const shockwaves = [];
+      const floatTexts = [];
+      let shakeTime = 0;
+      let shakePower = 0;
+      let endOverlayAnim = 0;
+      let fanPulse = 0;
+      let fanAngle = 0;
+      let fanHeld = false;
+
+      const colorBag = [];
+      for (const color of colors) {
+        for (let i = 0; i < perColorCount; i++) colorBag.push(color);
+      }
+      shuffle(colorBag);
+
+      const beltSlots = [];
+      for (let i = 0; i < levelBallCount; i++) {
+        beltSlots.push({
+          base: i * slotSpacing,
+          color: colorBag[i],
+          used: false,
+        });
+      }
+
+      const tubes = [
+        { id: 0, lane: 0, x: laneXs[0], targetX: laneXs[0], stack: [] },
+        { id: 1, lane: 1, x: laneXs[1], targetX: laneXs[1], stack: [] },
+        { id: 2, lane: 2, x: laneXs[2], targetX: laneXs[2], stack: [] },
+      ];
+
+      updateHud();
+
+      document.addEventListener("keydown", (e) => {
+        if (levelEnded) return;
+        const key = e.key.toLowerCase();
+        if (key === "arrowleft" || key === "a") rotateTubes(-1);
+        if (key === "arrowright" || key === "d") rotateTubes(1);
+        if (key === "arrowdown" || key === "s") fanHeld = true;
+      });
+      document.addEventListener("keyup", (e) => {
+        const key = e.key.toLowerCase();
+        if (key === "arrowdown" || key === "s") fanHeld = false;
+      });
+
+      btnLeft.addEventListener("pointerdown", (e) => {
+        e.preventDefault();
+        if (!levelEnded) rotateTubes(-1);
+      });
+      btnLeft.addEventListener("touchstart", (e) => {
+        e.preventDefault();
+        if (!levelEnded) rotateTubes(-1);
+      }, { passive: false });
+      btnRight.addEventListener("pointerdown", (e) => {
+        e.preventDefault();
+        if (!levelEnded) rotateTubes(1);
+      });
+      btnRight.addEventListener("touchstart", (e) => {
+        e.preventDefault();
+        if (!levelEnded) rotateTubes(1);
+      }, { passive: false });
+      btnDown.addEventListener("pointerdown", (e) => {
+        e.preventDefault();
+        if (!levelEnded) {
+          fanHeld = true;
+          queueDrop();
+        }
+      });
+      btnDown.addEventListener("touchstart", (e) => {
+        e.preventDefault();
+        if (!levelEnded) {
+          fanHeld = true;
+          queueDrop();
+        }
+      }, { passive: false });
+      btnDown.addEventListener("pointerup", () => {
+        fanHeld = false;
+      });
+      btnDown.addEventListener("touchend", (e) => {
+        e.preventDefault();
+        fanHeld = false;
+      }, { passive: false });
+      btnDown.addEventListener("pointercancel", () => {
+        fanHeld = false;
+      });
+      btnDown.addEventListener("touchcancel", (e) => {
+        e.preventDefault();
+        fanHeld = false;
+      }, { passive: false });
+      btnDown.addEventListener("pointerleave", () => {
+        fanHeld = false;
+      });
+      btnDown.addEventListener("touchmove", (e) => {
+        const t = e.touches && e.touches[0];
+        if (!t) return;
+        const r = btnDown.getBoundingClientRect();
+        const inside = t.clientX >= r.left && t.clientX <= r.right && t.clientY >= r.top && t.clientY <= r.bottom;
+        if (!inside) fanHeld = false;
+      }, { passive: true });
+      document.addEventListener("visibilitychange", () => {
+        if (document.hidden) fanHeld = false;
+      });
+      window.addEventListener("blur", () => {
+        fanHeld = false;
+      });
+
+      function shuffle(arr) {
+        for (let i = arr.length - 1; i > 0; i--) {
+          const j = Math.floor(Math.random() * (i + 1));
+          [arr[i], arr[j]] = [arr[j], arr[i]];
+        }
+      }
+
+      function totalScore() {
+        return blastScore + timeScore - penaltyScore;
+      }
+
+      function usedCount() {
+        let n = 0;
+        for (const slot of beltSlots) {
+          if (slot.used) n++;
+        }
+        return n;
+      }
+
+      function remainingCount() {
+        return levelBallCount - usedCount();
+      }
+
+      function currentBeltSpeed() {
+        const progress = usedCount() / levelBallCount;
+        return baseBeltSpeed + (maxBeltSpeed - baseBeltSpeed) * progress;
+      }
+
+      function updateHud() {
+        scoreEl.textContent = `Skor: ${totalScore()}`;
+        levelEl.textContent = `Kalan Top: ${remainingCount()} | Sure: ${elapsed.toFixed(1)} sn`;
+      }
+
+      function rotateTubes(dir) {
+        for (const tube of tubes) {
+          tube.lane = (tube.lane + dir + 3) % 3;
+          tube.targetX = laneXs[tube.lane];
+        }
+      }
+
+      function slotPosition(slot) {
+        return slotPositionAtPhase(slot, beltPhase);
+      }
+
+      function slotPositionAtPhase(slot, phase) {
+        const t = ((slot.base + phase) % loopLength) / loopLength;
+        const angle = t * Math.PI * 2 - Math.PI / 2;
+        return {
+          x: holeX + Math.cos(angle) * beltRx,
+          y: beltCenterY + Math.sin(angle) * beltRy,
+        };
+      }
+
+      function topBallAtHole() {
+        let best = null;
+        let bestDist = 1e9;
+        for (let i = 0; i < beltSlots.length; i++) {
+          const slot = beltSlots[i];
+          if (slot.used) continue;
+          const p = slotPosition(slot);
+          const d = Math.hypot(p.x - holeX, p.y - pickupY);
+          const centered = Math.abs(p.x - holeX) < 10 && Math.abs(p.y - pickupY) < 10;
+          if (centered && d < holePickupRadius && d < bestDist) {
+            bestDist = d;
+            best = { index: i, slot, x: p.x, y: p.y };
+          }
+        }
+        return best;
+      }
+
+      function topBallPassAtCenter(prevPhase, nextPhase) {
+        let best = null;
+        let bestDist = 1e9;
+        for (let i = 0; i < beltSlots.length; i++) {
+          const slot = beltSlots[i];
+          if (slot.used) continue;
+          const p0 = slotPositionAtPhase(slot, prevPhase);
+          const p1 = slotPositionAtPhase(slot, nextPhase);
+          const crossedY = (p0.y - pickupY) * (p1.y - pickupY) <= 0;
+          const nearX = Math.min(Math.abs(p0.x - holeX), Math.abs(p1.x - holeX)) < 14;
+          if (!crossedY || !nearX) continue;
+          const d = Math.hypot(p1.x - holeX, p1.y - pickupY);
+          if (d < bestDist) {
+            bestDist = d;
+            best = { slot, x: p1.x, y: p1.y };
+          }
+        }
+        return best;
+      }
+
+      function queueDrop() {
+        fanPulse = 1;
+        dropBuffer = dropBufferDuration;
+      }
+
+      function centerTube() {
+        let chosen = tubes[0];
+        let dist = Math.abs(chosen.targetX - holeX);
+        for (const tube of tubes) {
+          const d = Math.abs(tube.targetX - holeX);
+          if (d < dist) {
+            dist = d;
+            chosen = tube;
+          }
+        }
+        return chosen;
+      }
+
+      function startDropFromPick(pick) {
+        fanPulse = 1;
+        dropBuffer = 0;
+        if (!pick.slot.used) {
+          pick.slot.used = true;
+        }
+        const scale = 0.76 + ((pick.y - (beltCenterY - beltRy)) / (beltRy * 2)) * 0.24;
+        const tube = centerTube();
+        fallings.push({
+          color: pick.slot.color,
+          x: pick.x,
+          y: pick.y,
+          vy: 0,
+          r: ballR * Math.max(0.9, Math.min(1.05, scale)),
+          tubeId: tube.id,
+        });
+        if (remainingCount() === 0) pendingLevelEnd = true;
+        updateHud();
+        return true;
+      }
+
+      function tryDrop() {
+        const pick = topBallAtHole();
+        if (!pick) return false;
+        return startDropFromPick(pick);
+      }
+
+      function finishLevel() {
+        if (levelEnded) return;
+        levelEnded = true;
+        timeScore = Math.max(minTimeBonus, Math.round(timeBonusMax - elapsed * timeBonusRate));
+        updateHud();
+        resultEl.innerHTML =
+          `Bolum bitti.<br>` +
+          `Patlatma puani: +${blastScore}<br>` +
+          `Zaman puani: +${timeScore}<br>` +
+          `Ceza puani: -${penaltyScore}<br>` +
+          `Toplam skor: ${totalScore()}`;
+      }
+
+      function applyPenalty() {
+        penaltyScore += extraBallPenalty;
+      }
+
+      function update(dt) {
+        if (!levelEnded) elapsed += dt;
+        if (levelEnded) endOverlayAnim = Math.min(1, endOverlayAnim + dt * 2.4);
+        if (fanHeld && !levelEnded) {
+          fanPulse = 1;
+        } else {
+          fanPulse = Math.max(0, fanPulse - dt * 2.2);
+        }
+        if (fanPulse > 0.02) {
+          fanAngle += (4 + fanPulse * 24) * dt;
+        }
+
+        if (!levelEnded) {
+          const prevPhase = beltPhase;
+          beltPhase = (beltPhase + currentBeltSpeed() * dt) % loopLength;
+          if (fanHeld) {
+            const passPick = topBallPassAtCenter(prevPhase, beltPhase);
+            if (passPick) {
+              startDropFromPick(passPick);
+            }
+          }
+        }
+        for (const tube of tubes) {
+          tube.x += (tube.targetX - tube.x) * Math.min(1, dt * 4);
+        }
+
+        for (let i = fallings.length - 1; i >= 0; i--) {
+          const f = fallings[i];
+          f.vy += 520 * dt;
+          f.y += f.vy * dt;
+          const tube = tubes.find((t) => t.id === f.tubeId);
+          const levelY = tubeBottom - (tubeBallRadius + 10) - tube.stack.length * tubeStackStep;
+          if (f.y >= levelY) {
+            tube.stack.push(f.color);
+            if (!levelEnded) {
+              resolveTube(tube);
+            }
+            fallings.splice(i, 1);
+          }
+        }
+
+        if (!levelEnded && dropBuffer > 0) {
+          dropBuffer -= dt;
+          tryDrop();
+        }
+        if (!levelEnded && fanHeld) {
+          tryDrop();
+        }
+
+        if (!levelEnded && pendingLevelEnd && fallings.length === 0) {
+          finishLevel();
+        }
+
+        for (let i = particles.length - 1; i >= 0; i--) {
+          const p = particles[i];
+          p.life -= dt;
+          p.x += p.vx * dt;
+          p.y += p.vy * dt;
+          p.vy += 120 * dt;
+          if (p.life <= 0) particles.splice(i, 1);
+        }
+
+        for (let i = shockwaves.length - 1; i >= 0; i--) {
+          const w = shockwaves[i];
+          w.life -= dt;
+          w.r += w.expand * dt;
+          if (w.life <= 0) shockwaves.splice(i, 1);
+        }
+
+        for (let i = floatTexts.length - 1; i >= 0; i--) {
+          const f = floatTexts[i];
+          f.life -= dt;
+          f.y -= f.speed * dt;
+          if (f.life <= 0) floatTexts.splice(i, 1);
+        }
+
+        if (shakeTime > 0) {
+          shakeTime -= dt;
+          if (shakeTime <= 0) {
+            shakeTime = 0;
+            shakePower = 0;
+          } else {
+            shakePower *= 0.9;
+          }
+        }
+
+        updateHud();
+      }
+
+      function resolveTube(tube) {
+        const s = tube.stack;
+        if (s.length < 3) {
+          resultEl.textContent = "";
+          return;
+        }
+
+        const a = s[s.length - 1];
+        const b = s[s.length - 2];
+        const c = s[s.length - 3];
+        if (a === b && b === c) {
+          s.length = 0;
+          blastScore += matchPoints;
+          burst(tube.x, tubeBottom - 70, a);
+          popText(tube.x, tubeBottom - 102, `+${matchPoints}`, "#86efac");
+          resultEl.textContent = "Ayni renk 3 top patladi: +40 puan";
+          return;
+        }
+
+        // 3 top eslesmiyorsa da beklemeden ceza ile patlat.
+        applyPenalty();
+        s.length = 0;
+        burst(tube.x, tubeBottom - 70, "#fca5a5", 40);
+        popText(tube.x, tubeBottom - 102, `-${extraBallPenalty}`, "#fca5a5");
+        resultEl.textContent = "Farkli renk 3 top patladi: -30 puan";
+      }
+
+      function burst(x, y, color, count = 24) {
+        shakeTime = 0.14;
+        shakePower = Math.max(shakePower, count > 30 ? 5.2 : 3.4);
+        shockwaves.push({
+          x,
+          y,
+          r: 12,
+          life: 0.38,
+          expand: count > 30 ? 210 : 160,
+          color,
+        });
+        for (let i = 0; i < count; i++) {
+          const ang = Math.random() * Math.PI * 2;
+          const spd = 60 + Math.random() * 130;
+          particles.push({
+            x,
+            y,
+            vx: Math.cos(ang) * spd,
+            vy: Math.sin(ang) * spd - 30,
+            life: 0.35 + Math.random() * 0.5,
+            color,
+          });
+        }
+      }
+
+      function popText(x, y, text, color) {
+        floatTexts.push({
+          x,
+          y,
+          text,
+          color,
+          life: 0.9,
+          speed: 44,
+        });
+      }
+
+      function drawBall(x, y, r, color) {
+        ctx.save();
+        ctx.shadowColor = shade(color, -55);
+        ctx.shadowBlur = 10;
+        ctx.shadowOffsetY = 2;
+        const g = ctx.createRadialGradient(x - r * 0.35, y - r * 0.4, r * 0.25, x, y, r);
+        g.addColorStop(0, "#ffffff");
+        g.addColorStop(0.12, shade(color, 18));
+        g.addColorStop(0.65, color);
+        g.addColorStop(1, shade(color, -42));
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(x, y, r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.shadowBlur = 0;
+        ctx.lineWidth = 1.3;
+        ctx.strokeStyle = "rgba(255,255,255,0.42)";
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.ellipse(x - r * 0.2, y - r * 0.28, r * 0.24, r * 0.13, -0.25, 0, Math.PI * 2);
+        ctx.fillStyle = "rgba(255,255,255,0.5)";
+        ctx.fill();
+        ctx.restore();
+      }
+
+      function shade(hex, amt) {
+        const n = parseInt(hex.slice(1), 16);
+        let r = (n >> 16) + amt;
+        let g = ((n >> 8) & 0xff) + amt;
+        let b = (n & 0xff) + amt;
+        r = Math.max(0, Math.min(255, r));
+        g = Math.max(0, Math.min(255, g));
+        b = Math.max(0, Math.min(255, b));
+        return `rgb(${r}, ${g}, ${b})`;
+      }
+
+      function draw() {
+        ctx.clearRect(0, 0, W, H);
+        const sx = shakeTime > 0 ? (Math.random() - 0.5) * shakePower : 0;
+        const sy = shakeTime > 0 ? (Math.random() - 0.5) * shakePower : 0;
+        ctx.save();
+        ctx.translate(sx, sy);
+
+        drawBackdrop();
+        drawAirCorridor();
+        drawTubes();
+
+        const pick = topBallAtHole();
+        const beltDraw = [];
+        for (let i = 0; i < beltSlots.length; i++) {
+          const slot = beltSlots[i];
+          if (slot.used) continue;
+          const p = slotPosition(slot);
+          const rr = pick && pick.index === i ? ballR + 1.5 : ballR;
+          const scale = 0.82 + ((p.y - (beltCenterY - beltRy)) / (beltRy * 2)) * 0.26;
+          beltDraw.push({ x: p.x, y: p.y, r: rr * scale, color: slot.color });
+        }
+        beltDraw.sort((a, b) => a.y - b.y);
+        for (const b of beltDraw) {
+          ctx.globalAlpha = 0.9;
+          drawBall(b.x, b.y, b.r, b.color);
+        }
+        ctx.globalAlpha = 1;
+
+        for (const f of fallings) {
+          drawBall(f.x, f.y, f.r || ballR, f.color);
+        }
+
+        for (const p of particles) {
+          ctx.globalAlpha = Math.max(0, p.life * 1.6);
+          ctx.fillStyle = p.color;
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, 3, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.globalAlpha = 1;
+        }
+
+        for (const w of shockwaves) {
+          const a = Math.max(0, w.life * 1.8);
+          ctx.globalAlpha = a;
+          ctx.lineWidth = 2 + (1 - w.life) * 4;
+          ctx.strokeStyle = w.color;
+          ctx.beginPath();
+          ctx.arc(w.x, w.y, w.r, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.globalAlpha = 1;
+        }
+
+        for (const f of floatTexts) {
+          const a = Math.max(0, f.life / 0.9);
+          ctx.globalAlpha = a;
+          ctx.font = "700 22px Trebuchet MS, Segoe UI, sans-serif";
+          ctx.textAlign = "center";
+          ctx.fillStyle = f.color;
+          ctx.fillText(f.text, f.x, f.y);
+          ctx.globalAlpha = 1;
+        }
+
+        drawFan();
+        ctx.restore();
+
+        if (levelEnded) drawEndOverlay();
+      }
+
+      function drawBackdrop() {
+        const g = ctx.createRadialGradient(holeX, beltCenterY + 110, 40, holeX, beltCenterY + 110, 420);
+        g.addColorStop(0, "rgba(56,189,248,0.08)");
+        g.addColorStop(0.6, "rgba(14,116,144,0.03)");
+        g.addColorStop(1, "rgba(0,0,0,0)");
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.ellipse(holeX, beltCenterY + 110, 420, 190, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      function drawAirCorridor() {
+        const outer = ctx.createRadialGradient(holeX, beltCenterY, beltRx * 0.4, holeX, beltCenterY, beltRx * 1.25);
+        outer.addColorStop(0, "rgba(56,189,248,0.07)");
+        outer.addColorStop(1, "rgba(0,0,0,0)");
+        ctx.fillStyle = outer;
+        ctx.beginPath();
+        ctx.ellipse(holeX, beltCenterY, beltRx + 34, beltRy + 26, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.strokeStyle = "rgba(103,232,249,0.28)";
+        ctx.lineWidth = 3;
+        ctx.setLineDash([12, 14]);
+        ctx.lineDashOffset = -(beltPhase * 0.3);
+        ctx.beginPath();
+        ctx.ellipse(holeX, beltCenterY, beltRx, beltRy, 0, 0, Math.PI * 2);
+        ctx.stroke();
+
+        ctx.strokeStyle = "rgba(186,230,253,0.22)";
+        ctx.lineWidth = 1.2;
+        ctx.setLineDash([5, 11]);
+        ctx.lineDashOffset = -(beltPhase * 0.65);
+        ctx.beginPath();
+        ctx.ellipse(holeX, beltCenterY, beltRx - 20, beltRy - 14, 0, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+
+      function drawFan() {
+        const active = fanPulse > 0.02;
+        const beamAlpha = active ? 0.15 + fanPulse * 0.3 : 0.012;
+        const beamSpread = 58 + fanPulse * 12;
+
+        ctx.fillStyle = `rgba(56,189,248,${beamAlpha.toFixed(3)})`;
+        ctx.beginPath();
+        ctx.moveTo(holeX - 22, holeY + 8);
+        ctx.lineTo(holeX + 22, holeY + 8);
+        ctx.lineTo(holeX + beamSpread, holeY + 210);
+        ctx.lineTo(holeX - beamSpread, holeY + 210);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.fillStyle = "#020617";
+        ctx.beginPath();
+        ctx.ellipse(holeX, holeY, 34, 18, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = "#94a3b8";
+        ctx.lineWidth = 2.5;
+        ctx.stroke();
+
+        ctx.save();
+        ctx.translate(holeX, holeY);
+        ctx.rotate(fanAngle);
+        ctx.strokeStyle = active ? "#22d3ee" : "#94a3b8";
+        ctx.lineWidth = active ? 3.4 : 2.1;
+        for (let i = 0; i < 4; i++) {
+          ctx.rotate(Math.PI / 2);
+          ctx.beginPath();
+          ctx.moveTo(0, 1);
+          ctx.lineTo(0, -14);
+          ctx.stroke();
+        }
+        ctx.beginPath();
+        ctx.fillStyle = active ? "#67e8f9" : "#94a3b8";
+        ctx.arc(0, 0, 2.7, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+
+        const ready = !levelEnded && topBallAtHole();
+        if (ready) {
+          ctx.fillStyle = "#f8fafc";
+          ctx.beginPath();
+          ctx.moveTo(holeX, holeY - 36);
+          ctx.lineTo(holeX - 9, holeY - 52);
+          ctx.lineTo(holeX + 9, holeY - 52);
+          ctx.closePath();
+          ctx.fill();
+        }
+      }
+
+      function drawTubes() {
+        ctx.fillStyle = "#0f172acc";
+        ctx.fillRect(holeX - 245, tubeBottom + 8, 490, 16);
+        ctx.fillStyle = "#ffffff18";
+        ctx.fillRect(holeX - 245, tubeBottom + 8, 490, 2);
+
+        for (const tube of tubes) {
+          const isCenter = Math.abs(tube.targetX - holeX) < 5;
+          const tg = ctx.createLinearGradient(tube.x, tubeTop, tube.x, tubeBottom);
+          tg.addColorStop(0, isCenter ? "#164e63dd" : "#1e293bdd");
+          tg.addColorStop(1, isCenter ? "#0f172add" : "#0b1221dd");
+          ctx.fillStyle = tg;
+          ctx.beginPath();
+          ctx.roundRect(tube.x - 40, tubeTop, 80, tubeBottom - tubeTop, 20);
+          ctx.fill();
+
+          ctx.strokeStyle = "#cbd5e1";
+          ctx.lineWidth = 2;
+          ctx.stroke();
+          ctx.fillStyle = "rgba(255,255,255,0.15)";
+          ctx.beginPath();
+          ctx.roundRect(tube.x - 24, tubeTop + 10, 12, tubeBottom - tubeTop - 22, 8);
+          ctx.fill();
+
+          for (let i = 0; i < tube.stack.length; i++) {
+            drawBall(tube.x, tubeBottom - (tubeBallRadius + 10) - i * tubeStackStep, tubeBallRadius, tube.stack[i]);
+          }
+        }
+      }
+
+      function drawEndOverlay() {
+        ctx.fillStyle = "#020617d8";
+        ctx.fillRect(0, 0, W, H);
+
+        const scale = 0.9 + 0.1 * endOverlayAnim;
+        const panelW = 560 * scale;
+        const panelH = 320 * scale;
+        const panelX = W / 2 - panelW / 2;
+        const panelY = H / 2 - panelH / 2;
+        ctx.fillStyle = "#0b1221f0";
+        ctx.beginPath();
+        ctx.roundRect(panelX, panelY, panelW, panelH, 24);
+        ctx.fill();
+        ctx.strokeStyle = "#67e8f9aa";
+        ctx.lineWidth = 2;
+        ctx.stroke();
+
+        ctx.fillStyle = "#e2e8f0";
+        ctx.textAlign = "center";
+        ctx.font = "700 44px Trebuchet MS, Segoe UI, sans-serif";
+        ctx.fillText("Bolum Tamamlandi", W / 2, H / 2 - 120);
+
+        ctx.font = "700 28px Trebuchet MS, Segoe UI, sans-serif";
+        ctx.fillStyle = "#86efac";
+        ctx.fillText(`Patlatma: +${blastScore}`, W / 2, H / 2 - 36);
+        ctx.fillStyle = "#93c5fd";
+        ctx.fillText(`Zaman: +${timeScore}`, W / 2, H / 2 + 8);
+        ctx.fillStyle = "#fca5a5";
+        ctx.fillText(`Ceza: -${penaltyScore}`, W / 2, H / 2 + 52);
+
+        ctx.fillStyle = "#f8fafc";
+        ctx.font = "700 36px Trebuchet MS, Segoe UI, sans-serif";
+        ctx.fillText(`Toplam Skor: ${totalScore()}`, W / 2, H / 2 + 120);
+      }
+
+      let last = performance.now();
+      function frame(now) {
+        const dt = Math.min(0.033, (now - last) / 1000);
+        last = now;
+        update(dt);
+        draw();
+        requestAnimationFrame(frame);
+      }
+      requestAnimationFrame(frame);
+    </script>
+  </body>
+</html>
